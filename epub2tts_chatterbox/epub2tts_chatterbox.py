@@ -23,7 +23,12 @@ from pydub import AudioSegment
 
 # Import EPUB export functions from the reusable library module
 from epub2tts_chatterbox.epub_export import export
-from epub2tts_chatterbox.backends import BACKEND_NAMES, check_backend_marker, load_backend
+from epub2tts_chatterbox.backends import (
+    BACKEND_NAMES,
+    check_backend_marker,
+    load_backend,
+    resolve_default_backend,
+)
 
 warnings.filterwarnings("ignore")
 
@@ -539,12 +544,15 @@ def main():
         "--backend",
         type=str,
         choices=list(BACKEND_NAMES),
-        default="torch",
-        help="TTS backend: torch (default, reference implementation) or mlx "
-             "(Apple Silicon, faster but fp16 only)",
+        default=None,
+        help="TTS backend: torch (reference implementation) or mlx (Apple Silicon, "
+             "faster but fp16 only). Defaults to mlx on Apple Silicon when mlx-audio "
+             "is installed, otherwise torch.",
     )
 
     args = parser.parse_args()
+    if args.backend is None:
+        args.backend = resolve_default_backend()
     print(args)
 
     ensure_punkt()

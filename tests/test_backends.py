@@ -100,6 +100,31 @@ def test_backends_report_their_name():
     assert backends.MlxBackend(FakeMlxModel()).name == "mlx"
 
 
+# --- default selection ------------------------------------------------------
+
+def test_apple_silicon_defaults_to_mlx():
+    """MLX is measurably faster on Apple Silicon, so it is the better default there."""
+    assert backends.resolve_default_backend(
+        platform="darwin", machine="arm64", mlx_available=True) == "mlx"
+
+
+def test_apple_silicon_without_mlx_installed_falls_back_to_torch():
+    """mlx-audio is optional; its absence must not break the default path."""
+    assert backends.resolve_default_backend(
+        platform="darwin", machine="arm64", mlx_available=False) == "torch"
+
+
+def test_intel_macs_use_torch():
+    """The MLX port requires Apple Silicon."""
+    assert backends.resolve_default_backend(
+        platform="darwin", machine="x86_64", mlx_available=True) == "torch"
+
+
+def test_non_mac_platforms_use_torch():
+    assert backends.resolve_default_backend(
+        platform="linux", machine="x86_64", mlx_available=True) == "torch"
+
+
 # --- resume guard -----------------------------------------------------------
 
 def test_first_run_records_the_backend(tmp_path):

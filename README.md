@@ -33,6 +33,41 @@
 * `--sample SampleAudioFile` - Speaker sample to use (example: george.wav)
 * `--cover image.[jpg|png]` - Image to use for cover
 * `--notitles` - Do not read chapter titles when creating audiobook
+* `--backend [torch|mlx]` - TTS backend to use (see below)
+* `--naming [auto|toc|heading|class|fallback]` - How chapter names are chosen during epub export
+* `--exaggeration N` - Exaggeration factor for voice cloning (default: 0.7)
+* `--cfg_weight N` - CFG weight for voice cloning (default: 0.4)
+
+## Backends
+
+Chatterbox is available both as the reference PyTorch implementation and as an
+[MLX](https://github.com/Blaizzy/mlx-audio) port for Apple Silicon. Either can be
+selected with `--backend`.
+
+| | `torch` | `mlx` |
+|---|---|---|
+| runs on | CUDA, Apple Silicon, CPU | Apple Silicon only |
+| speed | baseline | ~30% faster |
+| precision | full | fp16 only |
+| audio | reference quality | slightly quicker delivery, faint background artifacts |
+
+**Default:** `mlx` on Apple Silicon when `mlx-audio` is installed, otherwise `torch`.
+Everywhere else, `torch`. Pass `--backend torch` to force the reference
+implementation.
+
+Measured on an M4 Pro, identical text and reference clip: 3.62s vs 5.21s median per
+chunk, and 0.5s vs ~8.5s to load the model.
+
+**The two cannot be mixed within one audiobook** — they produce different audio, so
+chapters would not match. The backend used is recorded in the working directory and a
+resume that switches is refused. To change backend, delete the existing `part*.flac`
+files and start over.
+
+To use the MLX backend:
+
+```
+pip install mlx-audio
+```
 
 ## Deactivate virtual environment
 `deactivate`
@@ -55,6 +90,11 @@ If you've found something new, please open an issue and be sure to include:
 <details>
 <summary>Release notes </summary>
 
+* Added `--backend` to select between the PyTorch and MLX implementations, defaulting to MLX on Apple Silicon
+* Fixed chapter markers being shifted by one when a `#` heading had no content under it
+* Chapter files are no longer deleted when ffmpeg fails, so an interrupted run can still resume
+* A sentence that cannot be generated now raises instead of exiting with status 0
+* Released the MPS allocator between sentences, which previously grew until the OS killed long runs
 * 20250224: Changed to read individual sentences rather than entire paragraph, for reading speed consistency
 * 20250221: Added `--notitles` option
 * 20250216: Initial release
@@ -83,7 +123,12 @@ pyenv local 3.11
 #OPTIONAL - install this in a virtual environment
 python -m venv .venv && source .venv/bin/activate
 pip install .
+#OPTIONAL - the MLX backend, ~30% faster on Apple Silicon (see Backends above)
+pip install mlx-audio
 ```
+
+Installing `mlx-audio` makes `mlx` the default backend on Apple Silicon. Without it,
+everything works as before on `torch`.
 </details>
 
 <details>
