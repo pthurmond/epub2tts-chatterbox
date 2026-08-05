@@ -12,9 +12,8 @@ import subprocess
 import time
 import torch
 import warnings
-import torchaudio as ta
+import soundfile as sf
 from tqdm import tqdm
-from chatterbox.tts import ChatterboxTTS
 
 from ebooklib import epub
 from mutagen import mp4
@@ -24,6 +23,7 @@ from pydub import AudioSegment
 
 # Import EPUB export functions from the reusable library module
 from epub2tts_chatterbox.epub_export import export
+from epub2tts_chatterbox.backends import BACKEND_NAMES, check_backend_marker, load_backend
 
 warnings.filterwarnings("ignore")
 
@@ -142,7 +142,7 @@ def append_silence(tempfile, duration=1200):
     # Save the combined audio back to file
     combined.export(tempfile, format="flac")
 
-def chatterbox_read(sentences, sample, filenames, model, exaggeration, cfg_weight, progress_bar=None):
+def chatterbox_read(sentences, sample, filenames, backend, exaggeration, cfg_weight, progress_bar=None):
     for i, sent in enumerate(sentences):
         clean_sent = conditional_sentence_case(sent.strip())
         max_attempts = 3
@@ -151,12 +151,9 @@ def chatterbox_read(sentences, sample, filenames, model, exaggeration, cfg_weigh
             try:
                 # Suppress Chatterbox's internal per-sentence tqdm sampling bars
                 with contextlib.redirect_stderr(io.StringIO()):
-                    if sample == "none":
-                        wav = model.generate(clean_sent)
-                    else:
-                        wav = model.generate(clean_sent, audio_prompt_path=sample, exaggeration=exaggeration, cfg_weight=cfg_weight)
+                    audio = backend.generate(clean_sent, sample, exaggeration, cfg_weight)
 
-                ta.save(filenames[i], wav, model.sr)
+                sf.write(filenames[i], audio, backend.sample_rate)
                 # confirm the file was created
                 if not os.path.isfile(filenames[i]):
                     raise FileNotFoundError(f"File {filenames[i]} was not created.")
@@ -173,6 +170,10 @@ def chatterbox_read(sentences, sample, filenames, model, exaggeration, cfg_weigh
                         f"attempts: {e}. Completed chapters and paragraphs have been kept, "
                         f"so re-running will resume."
                     ) from e
+
+        # Frameworks cache freed blocks between chunks; on MPS that cache grows
+        # without bound over a book. Each backend releases its own.
+        backend.release_memory()
 
         if progress_bar is not None:
             progress_bar.update(1)
@@ -250,16 +251,20 @@ def combine_short_sentences(sentences, min_words=6, keep_threshold=8):
 
     return result
 
-def read_book(book_contents, sample, notitles, exaggeration, cfg_weight):
-    # Automatically detect the best available device
-    if torch.cuda.is_available():
-        device = "cuda"
-    elif torch.backends.mps.is_available():
-        device = "mps"
+def read_book(book_contents, sample, notitles, exaggeration, cfg_weight, backend_name="torch"):
+    if backend_name == "torch":
+        # Automatically detect the best available device
+        if torch.cuda.is_available():
+            device = "cuda"
+        elif torch.backends.mps.is_available():
+            device = "mps"
+        else:
+            device = "cpu"
+        print(f"Attempting to use device: {device}")
     else:
-        device = "cpu"
-    print(f"Attempting to use device: {device}")
-    model = ChatterboxTTS.from_pretrained(device=device)
+        device = None
+        print(f"Using backend: {backend_name}")
+    backend = load_backend(backend_name, device=device)
 
     # Initialize timing and progress tracking
     start_time = time.time()
@@ -318,7 +323,7 @@ def read_book(book_contents, sample, notitles, exaggeration, cfg_weight):
                         filenames = [
                             "sntnc" + str(z) + ".wav" for z in range(len(sentences))
                         ]
-                        chatterbox_read(sentences, sample, filenames, model, exaggeration, cfg_weight, pbar)
+                        chatterbox_read(sentences, sample, filenames, backend, exaggeration, cfg_weight, pbar)
                         append_silence(filenames[-1], paragraphpause)
                         # combine sentences in paragraph
                         sorted_files = sorted(filenames, key=sort_key)
@@ -530,6 +535,14 @@ def main():
         default=None,
         help="Chapter naming method: auto (default, shows preview), toc, heading, class, or fallback",
     )
+    parser.add_argument(
+        "--backend",
+        type=str,
+        choices=list(BACKEND_NAMES),
+        default="torch",
+        help="TTS backend: torch (default, reference implementation) or mlx "
+             "(Apple Silicon, faster but fp16 only)",
+    )
 
     args = parser.parse_args()
     print(args)
@@ -550,7 +563,11 @@ def main():
         sample = args.sample
     else:
         sample = "none"
-    files = read_book(book_contents, sample, args.notitles, args.exaggeration, args.cfg_weight)
+    # Chapters already rendered by one backend will not match audio from the other,
+    # so a resume has to stay on whichever backend started the book.
+    check_backend_marker(os.getcwd(), args.backend)
+    files = read_book(book_contents, sample, args.notitles, args.exaggeration,
+                      args.cfg_weight, backend_name=args.backend)
     generate_metadata(files, book_author, book_title, chapter_titles)
     m4bfilename = make_m4b(files, args.sourcefile, sample)
     add_cover(args.cover, m4bfilename)

@@ -1,34 +1,40 @@
+import numpy as np
 import pytest
 
 from epub2tts_chatterbox import epub2tts_chatterbox as m
 
 
-class FailingModel:
-    """Model whose generate() always fails, as MPS does when it runs out of memory."""
+class FailingBackend:
+    """Backend whose generate() always fails, as MPS does when it runs out of memory."""
 
-    sr = 24000
-    device = "cpu"
+    name = "failing"
+    sample_rate = 24000
 
-    def generate(self, text, **kwargs):
+    def generate(self, text, sample, exaggeration, cfg_weight):
         raise RuntimeError("MPS backend out of memory")
 
+    def release_memory(self):
+        pass
 
-class WorkingModel:
-    sr = 24000
-    device = "cpu"
+
+class WorkingBackend:
+    name = "working"
+    sample_rate = 24000
 
     def __init__(self):
         self.generated = []
 
-    def generate(self, text, **kwargs):
+    def generate(self, text, sample, exaggeration, cfg_weight):
         self.generated.append(text)
-        return object()
+        return np.zeros(240, dtype=np.float32)
+
+    def release_memory(self):
+        pass
 
 
 @pytest.fixture(autouse=True)
-def stub_save(tmp_path, monkeypatch):
+def workdir(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(m.ta, "save", lambda path, wav, sr: open(path, "w").write("wav"))
 
 
 def test_a_sentence_that_never_succeeds_raises():
@@ -38,19 +44,19 @@ def test_a_sentence_that_never_succeeds_raises():
     """
     with pytest.raises(RuntimeError):
         m.chatterbox_read(["This sentence cannot be generated."], "none",
-                          ["sntnc0.wav"], FailingModel(), 0.7, 0.4)
+                          ["sntnc0.wav"], FailingBackend(), 0.7, 0.4)
 
 
 def test_the_error_identifies_the_sentence():
     with pytest.raises(RuntimeError, match="cannot be generated"):
         m.chatterbox_read(["This sentence cannot be generated."], "none",
-                          ["sntnc0.wav"], FailingModel(), 0.7, 0.4)
+                          ["sntnc0.wav"], FailingBackend(), 0.7, 0.4)
 
 
 def test_working_sentences_are_unaffected():
-    model = WorkingModel()
+    backend = WorkingBackend()
     sentences = ["One sentence.", "Two sentence."]
 
-    m.chatterbox_read(sentences, "none", ["sntnc0.wav", "sntnc1.wav"], model, 0.7, 0.4)
+    m.chatterbox_read(sentences, "none", ["sntnc0.wav", "sntnc1.wav"], backend, 0.7, 0.4)
 
-    assert model.generated == sentences
+    assert backend.generated == sentences
