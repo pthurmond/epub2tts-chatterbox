@@ -15,8 +15,36 @@
 
 *NOTE:* If you want to specify where NLTK tokenizer will be stored (about 50mb), use an environment variable: `export NLTK_DATA="your/path/to/nltk_data"`
 
-## OPTIONAL - activate the virtual environment if using
-1. `source .venv/bin/activate`
+## Running the command
+
+Activating the virtual environment does not tie you to a directory - it only adds the
+environment's `bin/` to your `PATH`. So activate once, then work wherever the book is:
+
+```
+source ~/path/to/epub2tts-chatterbox/.venv/bin/activate
+cd ~/audiobooks/mybook
+epub2tts-chatterbox mybook.txt --cover cover.png --sample ~/audiobooks/voices/narrator.wav
+```
+
+You can skip activation entirely by calling the command by its full path. The console
+script hard-codes its own interpreter, so it always uses the right Python and packages:
+
+```
+cd ~/audiobooks/mybook
+~/path/to/epub2tts-chatterbox/.venv/bin/epub2tts-chatterbox mybook.txt --cover cover.png --sample ~/audiobooks/voices/narrator.wav
+```
+
+Or add an alias to `~/.zshrc` (or `~/.bashrc`):
+
+```
+alias e2tts="~/path/to/epub2tts-chatterbox/.venv/bin/epub2tts-chatterbox"
+```
+
+**Run each book from its own empty directory.** The working directory is where all the
+intermediate files go - `part1.flac`, `pgraphs0.flac`, `sntnc0.wav`, `.backend` - and
+it is what makes a run resumable. Running two books from the same directory mixes their
+audio together, and running from the repository checkout scatters scratch files through
+your working copy.
 
 ## FIRST - extract epub contents to text and cover image to png:
 1. `epub2tts-chatterbox mybook.epub`
