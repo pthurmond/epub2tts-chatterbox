@@ -25,7 +25,39 @@
 ## Read text to audiobook:
 
 * `epub2tts-chatterbox mybook.txt --cover mybook.png --sample <speaker sample>`
-* Specify a speaking sample with `--sample <speaker>`. Ideally your speaking sample should be 30-60 seconds long and can be WAV or MP3 (or a few other formats I don't recall). Sample should be clean audio, no background music or sounds.
+* Specify a speaking sample with `--sample <speaker>`. See [Voice samples](#voice-samples) below for what makes a good one.
+
+## Voice samples
+
+**Length.** 20-60 seconds. Chatterbox uses the first ~10 seconds for the decoder
+reference and the first ~6 for the conditioning tokens; anything beyond that only
+refines an averaged speaker embedding. The opening seconds matter far more than the
+total length, so trim silence or throat-clearing from the start.
+
+**Content.** Have the speaker read prose in a narration voice rather than talk
+conversationally. The clone imitates the delivery in the clip, so an animated or
+character-voiced sample gives you that across the entire audiobook.
+
+**Quality.** Clean audio, no music, no background noise, no second speaker, consistent
+distance from the microphone. This matters more than any setting.
+
+**Formats.** Anything libsndfile reads: WAV, FLAC, MP3, OGG, AIFF, CAF, AU and more.
+WAV or FLAC avoid a lossy generation, though everything is resampled to 24 kHz anyway.
+M4A/AAC and Opus are not supported - convert those first.
+
+Trimming and normalising, if needed:
+
+```
+ffmpeg -ss 00:00:02 -i raw.mp3 -t 40 -ac 1 -ar 24000 -af loudnorm sample.wav
+```
+
+**One voice per book.** Resuming with a different `--sample` leaves already-rendered
+chapters in the original voice and continues in the new one, giving a book that
+changes narrator partway through. Decide before starting, and use a fresh working
+directory for each book.
+
+**Use a voice you have the right to clone** - your own, someone who has agreed to it,
+or a public-domain or licensed recording.
 
 
 ## All options
