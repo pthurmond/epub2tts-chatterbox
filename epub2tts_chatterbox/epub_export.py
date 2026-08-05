@@ -209,22 +209,57 @@ def get_epub_cover(epub_path):
                                     namespaces=NAMESPACES)[0].get("full-path")
 
             t = etree.fromstring(z.read(rootfile_path))
-            cover_meta = t.xpath("//opf:metadata/opf:meta[@name='cover']",
-                                namespaces=NAMESPACES)
-            if not cover_meta:
-                return None
-            cover_id = cover_meta[0].get("content")
+            items = t.xpath("//opf:manifest/opf:item", namespaces=NAMESPACES)
 
-            cover_item = t.xpath("//opf:manifest/opf:item[@id='" + cover_id + "']",
-                                namespaces=NAMESPACES)
-            if not cover_item:
+            def is_image(item):
+                return (item.get("media-type") or "").startswith("image/")
+
+            cover_href = None
+
+            # 1. EPUB 3: the manifest item marked properties="cover-image".
+            for item in items:
+                if "cover-image" in (item.get("properties") or "").split():
+                    cover_href = item.get("href")
+                    break
+
+            # 2. EPUB 2: <meta name="cover" content="<manifest item id>"/>.
+            #    Plenty of real epubs put the href there instead of the id, so
+            #    fall back to matching on href before giving up.
+            if cover_href is None:
+                cover_meta = t.xpath("//opf:metadata/opf:meta[@name='cover']",
+                                     namespaces=NAMESPACES)
+                if cover_meta:
+                    ref = cover_meta[0].get("content")
+                    for item in items:
+                        if item.get("id") == ref:
+                            cover_href = item.get("href")
+                            break
+                    if cover_href is None:
+                        for item in items:
+                            if item.get("href") == ref and is_image(item):
+                                cover_href = item.get("href")
+                                break
+
+            # 3. Neither convention declared: take a manifest image whose id or
+            #    href looks like a cover. Non-image items are skipped so the
+            #    cover *page* (cover.xhtml) is not mistaken for the artwork.
+            if cover_href is None:
+                for item in items:
+                    if not is_image(item):
+                        continue
+                    haystack = f"{item.get('id') or ''} {item.get('href') or ''}".lower()
+                    if "cover" in haystack:
+                        cover_href = item.get("href")
+                        break
+
+            if cover_href is None:
                 return None
-            cover_href = cover_item[0].get("href")
+
             cover_path = os.path.join(os.path.dirname(rootfile_path), cover_href)
-            if os.name == 'nt' and '\\' in cover_path:
+            if '\\' in cover_path:
                 cover_path = cover_path.replace("\\", "/")
             return z.open(cover_path)
-    except (FileNotFoundError, KeyError, IndexError):
+    except (FileNotFoundError, KeyError, IndexError, zipfile.BadZipFile, etree.XMLSyntaxError):
         return None
 
 
