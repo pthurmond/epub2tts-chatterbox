@@ -424,7 +424,14 @@ def add_cover(cover_img, filename):
             m4b = mp4.MP4(filename)
             with open(cover_img, "rb") as f:
                 cover_image = f.read()
-            m4b["covr"] = [mp4.MP4Cover(cover_image)]
+            # MP4Cover defaults to JPEG, and the epub export writes a .png, so
+            # the common path tagged PNG artwork as JPEG. Go by the actual bytes
+            # rather than the extension, which can also be wrong.
+            if cover_image.startswith(b"\x89PNG\r\n\x1a\n"):
+                imageformat = mp4.MP4Cover.FORMAT_PNG
+            else:
+                imageformat = mp4.MP4Cover.FORMAT_JPEG
+            m4b["covr"] = [mp4.MP4Cover(cover_image, imageformat=imageformat)]
             m4b.save()
         else:
             print(f"Cover image {cover_img} not found")
